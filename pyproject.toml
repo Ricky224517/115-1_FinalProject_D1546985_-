@@ -1,0 +1,25 @@
+[project]
+name = "1151-python"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { name = "林璿祺", email = "d1546985@o365.fcu.edu.tw" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "pandas>=3.1.2",
+    "requests>=2.34.2",
+]
+
+[project.scripts]
+1151-python = "1151_python:main"
+
+[build-system]
+requires = ["uv_build>=0.12.13,<0.13.0"]
+build-backend = "uv_build"
+
+[tool.uv.workspace]
+members = [
+    "myproject",
+]
