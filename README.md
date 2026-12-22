@@ -29,7 +29,18 @@
 | 電阻 R1 | E44、F44 | 跨接麵包板中央溝槽 |
 | 電阻 R2 | E46、F46 | 跨接麵包板中央溝槽 |
 
-4.系統架構圖:![alt text](<螢幕擷取畫面 2026-12-23 021202.png>)裝置爆炸圖![alt text](<download (1)-1.png>)接線表![alt text](<螢幕擷取畫面 2026-12-23 021308.png>)
+4.
+系統架構圖:
+
+![alt text](<螢幕擷取畫面 2026-12-23 021202.png>)
+
+裝置爆炸圖
+
+![alt text](<download (1).png>)
+
+接線表
+
+![alt text](<螢幕擷取畫面 2026-12-23 021308.png>)
 
 5.
 | MQTT Topic | 傳送端 | 接收端 | 用途 | QoS |
@@ -37,7 +48,7 @@
 | `D1546985/aita/esp32/dht22` | ESP32 | Node-RED、電腦 Python | 傳送溫溼度資料 | 0 |
 | `D1546985/aita/esp32/dht22/request` | Node-RED 或 MQTT Explorer | ESP32 | 傳送狀態查詢訊息 | 1（訂閱） |
 
-6.安裝與執行步驟( uv sync → uv run src/main.py)
+6.安裝與執行步驟(cd src後 uv sync → uv add paho-mqtt → uv run python main.py)
 
 7.已知問題:ˋ設備不夠精確、器材有限，對整體開發模式不夠熟悉
 
