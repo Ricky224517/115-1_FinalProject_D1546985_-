@@ -1,7 +1,7 @@
-WIFI_SSID = "Nothing is impossible"
-WIFI_PASS = "00960924"
+WIFI_SSID = "網路名稱"
+WIFI_PASS = "網路密碼"
 
-MQTT_BROKER = "mqtt.clearsky.idv.tw"
-MQTT_PORT = 8883
-MQTT_USER = "aita"
-MQTT_PASS = "AITAb109"
+MQTT_BROKER = "MQTT 伺服器位址"
+MQTT_PORT = "MQTT 連接埠"
+MQTT_USER = "MQTT 帳號"
+MQTT_PASS = "MQTT 密碼"
