@@ -160,7 +160,7 @@
         "z": "ff293feddda4aeec",
         "name": "",
         "topic": "D1546985/aita/esp32/dht22",
-        "qos": "2",
+        "qos": "1",
         "datatype": "auto-detect",
         "broker": "f30e4627e6717c7f",
         "nl": false,
@@ -397,7 +397,7 @@
         ]
     },
     {
-        "id": "833461f6729127db",
+        "id": "8de1d74be96a3ab8",
         "type": "global-config",
         "env": [],
         "modules": {
