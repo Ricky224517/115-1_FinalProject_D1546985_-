@@ -1,5 +1,7 @@
-WIFI_SSID = "your-ssid"          # Wi-Fi 名稱
-WIFI_PASSWORD = "your-password"  # Wi-Fi 密碼
-MQTT_BROKER = "broker.hivemq.com"  # MQTT Broker 位址
-MQTT_PORT = 1883
-MQTT_CLIENT_ID = "esp32-d1234567"
+WIFI_SSID = "Nothing is impossible"
+WIFI_PASS = "00960924"
+
+MQTT_BROKER = "mqtt.clearsky.idv.tw"
+MQTT_PORT = 8883
+MQTT_USER = "aita"
+MQTT_PASS = "AITAb109"

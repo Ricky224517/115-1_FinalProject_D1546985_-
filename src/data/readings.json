@@ -1,0 +1,10 @@
+[
+  {
+    "temperature": 1.0,
+    "humidity": 1.0
+  },
+  {
+    "temperature": 25.0,
+    "humidity": 60.0
+  }
+]

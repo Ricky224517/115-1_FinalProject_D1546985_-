@@ -1,140 +1,319 @@
-import network, time, json, dht, machine, ubinascii
+import network
+import time
+import json
+import dht
+import machine
+import ubinascii
 from machine import Pin, PWM
 from umqtt.simple import MQTTClient
 
-import esp32.wifi_config as cfg  # Wi-Fi / MQTT 帳密放在 wifi_config.py（不上傳 GitHub）
+# ==================== 基本設定 ====================
 
+STUDENT_ID = "D1546985"
 
-# ---- Settings ----
-STUDENT_ID = cfg.STUDENT_ID
+WIFI_SSID = "Nothing is impossible"
+WIFI_PASS = "00960924"
+
+MQTT_BROKER = "mqtt.clearsky.idv.tw"
+MQTT_PORT = 8883
+MQTT_USER = "aita"
+MQTT_PASS = "AITAb109"
+
 TOPIC = (STUDENT_ID + "/aita/esp32/dht22").encode()
+REQUEST_TOPIC = TOPIC + b"/request"
+
+# 實際使用 DHT11 就填 11，DHT22 就填 22
+DHT_MODEL = 11
 
 DHT_PIN = 4
 BUZZER_PIN = 25
-LED_R_PIN = 23         # 紅
-LED_G_PIN = 22         # 綠
-HUMI_LIMIT = 40        # 濕度超過這個值就響
-BEEP_FREQ = 200        # 蜂鳴器頻率 (Hz)
-BEEP_DUTY = 300        # 音量 (0~1023)，約 30%
-BEEP_TIME = 0.5        # 響一次的秒數
-INTERVAL = 2           # 每幾秒量一次
+LED_R_PIN = 23
+LED_G_PIN = 22
 
-# Client ID 候選清單：broker 拒絕 (MQTTException 2) 時會依序換下一個試
+HUMI_RED = 60
+HUMI_BEEP = 75
+
+BEEP_FREQ = 200
+BEEP_DUTY = 300
+BEEP_TIME = 0.5
+
+INTERVAL = 2
+MAX_HISTORY = 20
+
+history = []
+status_requested = False
+
 CLIENT_ID_LIST = [
     STUDENT_ID.encode(),
     (STUDENT_ID + "-esp32").encode(),
-    b"esp32-" + ubinascii.hexlify(machine.unique_id()),
+    b"esp32-" + ubinascii.hexlify(machine.unique_id())
 ]
 
-sensor11 = dht.DHT11(Pin(DHT_PIN))
-buzzer = PWM(Pin(BUZZER_PIN))
-buzzer.duty(0)         # 開機先靜音
-led_r = Pin(LED_R_PIN, Pin.OUT)
-led_g = Pin(LED_G_PIN, Pin.OUT)
-led_r.value(0)
-led_g.value(0)
+# ==================== 硬體初始化 ====================
 
+led_r = Pin(LED_R_PIN, Pin.OUT, value=0)
+led_g = Pin(LED_G_PIN, Pin.OUT, value=0)
+
+buzzer = PWM(Pin(BUZZER_PIN), freq=BEEP_FREQ)
+buzzer.duty(0)
+
+# ==================== 感測器 ====================
+
+def make_sensor(model):
+    """依照型號建立 DHT 感測器。"""
+    if model == 11:
+        return dht.DHT11(Pin(DHT_PIN))
+    elif model == 22:
+        return dht.DHT22(Pin(DHT_PIN))
+    else:
+        raise ValueError("DHT_MODEL must be 11 or 22")
+
+
+def read_sensor(sensor):
+    """讀取溫濕度並回傳字典。"""
+    sensor.measure()
+
+    return {
+        "temperature": sensor.temperature(),
+        "humidity": sensor.humidity()
+    }
+
+
+def add_history(reading):
+    """儲存最近指定筆數的感測資料。"""
+    history.append(reading)
+
+    if len(history) > MAX_HISTORY:
+        history.pop(0)
+
+
+# ==================== Wi-Fi ====================
 
 def wifi_connect():
+    """連接 Wi-Fi，最多等待 30 秒。"""
     wlan = network.WLAN(network.STA_IF)
     wlan.active(True)
+
     if not wlan.isconnected():
+        print("Connecting Wi-Fi...")
+
         wlan.disconnect()
         time.sleep(1)
-        wlan.connect(cfg.WIFI_SSID, cfg.WIFI_PASS)
-        for _ in range(30):
+        wlan.connect(WIFI_SSID, WIFI_PASS)
+
+        for i in range(30):
             if wlan.isconnected():
                 break
             time.sleep(1)
-        print("Wi-Fi status after connect:", wlan.status())
+
     if not wlan.isconnected():
-        raise RuntimeError("Wi-Fi connect failed")
-    print("Wi-Fi IP:", wlan.ifconfig()[0])
+        raise OSError("Wi-Fi connect failed")
+
+    print("Wi-Fi connected")
+    print("IP:", wlan.ifconfig()[0])
+
     return wlan
 
 
-def mqtt_connect():
-    last_err = None
-    for cid in CLIENT_ID_LIST:
+# ==================== MQTT ====================
+
+def on_message(topic, message):
+    """處理 MQTT 訂閱訊息。"""
+    global status_requested
+
+    print("MQTT received:", topic, message)
+
+    if topic == REQUEST_TOPIC and message == b"status":
+        status_requested = True
+
+
+def close_mqtt(client):
+    """關閉 MQTT 連線。"""
+    if client is not None:
         try:
-            c = MQTTClient(cid, cfg.MQTT_BROKER, port=cfg.MQTT_PORT,
-                           user=cfg.MQTT_USER, password=cfg.MQTT_PASS,
-                           keepalive=60, ssl=True)
-            c.connect()
-            print("MQTT connected, client id:", cid)
-            return c
-        except Exception as e:
-            print("MQTT connect failed with", cid, "->", e)
-            last_err = e
-            time.sleep(1)
-    raise last_err
+            client.disconnect()
+        except Exception:
+            pass
 
 
-def show_led(is_high):
-    if is_high:        # 濕度高：紅燈
+def mqtt_connect(index=0):
+    """
+    依序嘗試 MQTT Client ID。
+    使用遞迴重試，所有候選都失敗時停止。
+    """
+    if index >= len(CLIENT_ID_LIST):
+        raise OSError("All MQTT connection attempts failed")
+
+    cid = CLIENT_ID_LIST[index]
+    client = None
+
+    try:
+        client = MQTTClient(
+            cid,
+            MQTT_BROKER,
+            port=MQTT_PORT,
+            user=MQTT_USER.encode(),
+            password=MQTT_PASS.encode(),
+            keepalive=60,
+            ssl=True
+        )
+
+        client.connect()
+
+        client.set_callback(on_message)
+        client.subscribe(REQUEST_TOPIC, qos=1)
+
+        print("MQTT connected, client id:", cid)
+        print("Publish topic:", TOPIC)
+        print("Subscribed:", REQUEST_TOPIC)
+
+        return client
+
+    except Exception as e:
+        print("MQTT connect failed:", cid, e)
+
+        close_mqtt(client)
+        time.sleep(1)
+
+        return mqtt_connect(index + 1)
+
+
+def publish_reading(client, reading):
+    """使用原本的 MQTT 發布方式傳送溫濕度。"""
+    payload = json.dumps(reading)
+
+    client.publish(TOPIC, payload)
+
+    print("MQTT published:", payload)
+
+
+# ==================== LED 與蜂鳴器 ====================
+
+def show_led(is_red):
+    """依濕度控制紅綠 LED。"""
+    if is_red:
         led_g.value(0)
         led_r.value(1)
-    else:              # 濕度正常：綠燈
+    else:
         led_r.value(0)
         led_g.value(1)
 
 
 def beep_once():
-    buzzer.freq(BEEP_FREQ)
-    buzzer.duty(BEEP_DUTY)
-    time.sleep(BEEP_TIME)
-    buzzer.duty(0)     # 靜音
+    """讓蜂鳴器短響一次。"""
+    try:
+        buzzer.freq(BEEP_FREQ)
+        buzzer.duty(BEEP_DUTY)
+        time.sleep(BEEP_TIME)
+
+    finally:
+        buzzer.duty(0)
 
 
-wlan = wifi_connect()
-print("Wi-Fi test:", wlan.isconnected(), wlan.ifconfig())
+def control_outputs(humidity):
+    """依照濕度控制 LED 和蜂鳴器。"""
+    if humidity >= HUMI_RED:
+        show_led(True)
 
-client = mqtt_connect()
-print("Publish topic:", TOPIC)
-
-# DHT11 溫溼度感測器 + MQTT 上傳 + LED + 蜂鳴器
-try:
-    while True:
-        # 1. 讀感測器
-        try:
-            sensor11.measure()
-            temp11 = sensor11.temperature()
-            humi11 = sensor11.humidity()
-            print("temperature(DHT11):", temp11, "Humidity(DHT11):", humi11)
-        except OSError as e:
-            print("DHT read failed:", e)
-            time.sleep(INTERVAL)
-            continue
-
-        # 2. 上傳到 MQTT (Node-RED 從這個 topic 收資料)
-        try:
-            payload = json.dumps({"temperature": temp11, "humidity": humi11})
-            client.publish(TOPIC, payload)
-            print("MQTT published:", payload)
-        except Exception as e:
-            print("MQTT publish failed:", e, "-> reconnecting")
-            try:
-                client = mqtt_connect()
-            except Exception as e2:
-                print("MQTT reconnect failed:", e2)
-
-        # 3. LED + 蜂鳴器
-        if humi11 > HUMI_LIMIT:
-            print("Humidity > %d, red LED + beep!" % HUMI_LIMIT)
-            show_led(True)
+        if humidity > HUMI_BEEP:
+            print("Red LED + buzzer")
             beep_once()
         else:
-            show_led(False)
+            print("Red LED")
 
-        time.sleep(INTERVAL)
-finally:
-    # 不管是按停止(Ctrl+C)或出錯，都會執行這裡，確保燈和蜂鳴器關閉
+    else:
+        show_led(False)
+        print("Green LED")
+
+
+# ==================== 主程式 ====================
+
+def main():
+    """執行感測、燈號控制與 MQTT 發布訂閱。"""
+    global status_requested
+
+    sensor = make_sensor(DHT_MODEL)
+
+    wlan = None
+    client = None
+    latest = None
+
     try:
-        client.disconnect()
-    except Exception:
-        pass
-    buzzer.duty(0)
-    buzzer.deinit()
-    led_r.value(0)
-    led_g.value(0)
-    print("DHT demo done!")
+        while True:
+
+            # 1. 讀取溫濕度
+            try:
+                latest = read_sensor(sensor)
+
+                temperature = latest["temperature"]
+                humidity = latest["humidity"]
+
+                print(
+                    "Temperature: {:.1f} C, Humidity: {:.1f}%".format(
+                        temperature, humidity
+                    )
+                )
+
+                # 2. 儲存歷史資料
+                add_history(latest)
+
+                # 3. 控制 LED 與蜂鳴器
+                control_outputs(humidity)
+
+            except OSError as e:
+                latest = None
+                print("DHT read failed:", e)
+
+            # 4. Wi-Fi 與 MQTT 連線
+            try:
+                if wlan is None or not wlan.isconnected():
+                    close_mqtt(client)
+                    client = None
+
+                    wlan = wifi_connect()
+
+                if client is None:
+                    client = mqtt_connect()
+
+                # 5. 接收訂閱訊息
+                client.check_msg()
+
+                # 6. 處理狀態查詢
+                if status_requested:
+                    print("Status requested")
+                    status_requested = False
+
+                # 7. 自動發布最新讀值
+                if latest is not None:
+                    publish_reading(client, latest)
+
+            except Exception as e:
+                print("Network/MQTT error:", e)
+
+                close_mqtt(client)
+                client = None
+
+                print("Will reconnect in next loop")
+
+            # 8. 等待下次量測
+            time.sleep(max(2, INTERVAL))
+
+    except KeyboardInterrupt:
+        print("Program stopped")
+
+    finally:
+        close_mqtt(client)
+
+        buzzer.duty(0)
+        buzzer.deinit()
+
+        led_r.value(0)
+        led_g.value(0)
+
+        print("DHT demo done!")
+
+
+# ==================== 程式入口 ====================
+
+if __name__ == "__main__":
+    main()

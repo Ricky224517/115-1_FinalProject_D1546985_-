@@ -10,12 +10,6 @@ resolution-markers = [
     "python_full_version < '3.14' and sys_platform != 'emscripten' and sys_platform != 'win32'",
 ]
 
-[manifest]
-members = [
-    "1151-python",
-    "myproject",
-]
-
 [[package]]
 name = "1151-python"
 version = "0.1.0"
@@ -179,11 +173,6 @@ sdist = { url = "https://files.pythonhosted.org/packages/f4/93/83426e4c44739bb1a
 wheels = [
     { url = "https://files.pythonhosted.org/packages/30/a7/caf58945e4b58d65a2e1600a58874c054186ed409c4ea39de423a0862dcb/idna-3.22-py3-none-any.whl", hash = "sha256:31a31af1332d71003834bba75d6ace36b5c68932a27e803d745d3fb0e78988e4", size = 70668, upload-time = "2026-12-10T23:00:31.536Z" },
 ]
-
-[[package]]
-name = "myproject"
-version = "0.1.0"
-source = { editable = "myproject" }
 
 [[package]]
 name = "numpy"
